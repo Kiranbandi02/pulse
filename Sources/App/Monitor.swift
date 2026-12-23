@@ -102,6 +102,7 @@ final class SystemMonitor: ObservableObject {
     private let engine = SamplingEngine()
     private var counter = 0
     private var lastWidgetReload = Date()
+    private var lastSessionSample: Date?
     private var userNames: [UInt32: String] = [:]
 
     init() {
@@ -114,8 +115,14 @@ final class SystemMonitor: ObservableObject {
         counter += 1
         peakDown = max(peakDown, snap.network.downBps)
         peakUp = max(peakUp, snap.network.upBps)
-        sessionIn += UInt64(max(0, snap.network.downBps))
-        sessionOut += UInt64(max(0, snap.network.upBps))
+        if let last = lastSessionSample {
+            let dt = snap.date.timeIntervalSince(last)
+            if dt > 0, dt < 5 {
+                sessionIn += UInt64(max(0, snap.network.downBps * dt))
+                sessionOut += UInt64(max(0, snap.network.upBps * dt))
+            }
+        }
+        lastSessionSample = snap.date
 
         history.append(HistoryPoint(id: counter, date: snap.date, cpuUser: snap.cpu.user, cpuSystem: snap.cpu.system,
                                     memFraction: snap.memory.usedFraction, down: snap.network.downBps, up: snap.network.upBps,
@@ -233,6 +240,14 @@ final class SystemMonitor: ObservableObject {
         if s.cpu.busy > 60 || s.loadAverage.0 > cpuPerCore {
             return Health(level: .busy, title: "Your Mac is fairly busy",
                           detail: topCPU.map { "\($0.name) is using \(Fmt.percent($0.cpu)) of one processor core." } ?? "Several things are running at once.")
+        }
+        if s.disk.total > 0, s.disk.usedFraction > 0.97 {
+            return Health(level: .stressed, title: "Your disk is almost full",
+                          detail: "\(Fmt.storage(s.disk.free)) is free. macOS needs free space for updates, memory and everyday work.")
+        }
+        if s.disk.total > 0, s.disk.usedFraction > 0.90 {
+            return Health(level: .busy, title: "Your disk is getting full",
+                          detail: "\(Fmt.storage(s.disk.free)) is free of \(Fmt.storage(s.disk.total)). Freeing space will keep the Mac responsive.")
         }
         return Health(level: .good, title: "Everything looks healthy",
                       detail: "CPU, memory and disk have plenty of room. Nothing needs your attention.")

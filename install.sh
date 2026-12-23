@@ -33,4 +33,4 @@ ditto "$tmp/Pulse.app" "$DEST"
 xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 "$LSREGISTER" -f "$DEST"
 open "$DEST"
-echo "✓ Pulse installed in /Applications. Add the widget via right-click on desktop → Edit Widgets → System Pulse."
+echo "✓ Pulse installed in /Applications. Add the widget via right-click on desktop → Edit Widgets → Pulse."

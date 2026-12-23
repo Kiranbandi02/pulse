@@ -28,7 +28,7 @@ compile() { # name, extra flags..., sources via SRC env
   local bins=()
   for arch in $ARCHS; do
     swiftc -swift-version 5 -O -parse-as-library -sdk "$SDK" -target "$arch-apple-macos$MIN" \
-      "$@" $SRC -o "$OUT/tmp/$name-$arch"
+      -framework ServiceManagement "$@" $SRC -o "$OUT/tmp/$name-$arch"
     bins+=("$OUT/tmp/$name-$arch")
   done
   lipo -create "${bins[@]}" -output "$OUT/tmp/$name"
@@ -58,7 +58,8 @@ case "${1:-}" in
   run) open "$APP" ;;
   package)
     ditto -c -k --keepParent "$APP" "$OUT/Pulse.zip"
-    echo "✓ Packaged $OUT/Pulse.zip" ;;
+    echo "✓ Packaged $OUT/Pulse.zip"
+    echo "  SHA-256  $(shasum -a 256 "$OUT/Pulse.zip" | awk '{print $1}')" ;;
   install)
     rm -rf /Applications/Pulse.app
     cp -R "$APP" /Applications/Pulse.app
