@@ -12,7 +12,7 @@ struct NetworkView: View {
         ScrollView {
             VStack(spacing: 18) {
                 HStack {
-                    PageHeader(title: "Network", subtitle: "Live internet speed, and which apps are using it", symbol: "arrow.up.arrow.down", color: Palette.down)
+                    PageHeader(title: "Network", subtitle: "Live download and upload speed on Wi-Fi and Ethernet", symbol: "arrow.up.arrow.down", color: Palette.down)
                     Picker("Units", selection: $useBits) {
                         Text("MB/s").tag(false)
                         Text("Mbps").tag(true)

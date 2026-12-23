@@ -33,11 +33,21 @@ enum AppSection: String, CaseIterable, Identifiable {
     }
 }
 
+enum MenuBarReadout: String, CaseIterable, Identifiable {
+    case network = "Network speed"
+    case cpu = "Processor"
+    case memory = "Memory"
+    case cpuMemory = "Processor and memory"
+
+    var id: String { rawValue }
+}
+
 @main
 struct PulseApp: App {
     @StateObject private var monitor = SystemMonitor()
     @AppStorage("showMenuBar") private var showMenuBar = true
     @AppStorage("useBits") private var useBits = false
+    @AppStorage("menuBarReadout") private var menuBarReadout = MenuBarReadout.network.rawValue
 
     var body: some Scene {
         WindowGroup("Pulse", id: "main") {
@@ -48,8 +58,9 @@ struct PulseApp: App {
         .defaultSize(width: 1100, height: 760)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .appInfo) { AboutCommand() }
             CommandGroup(after: .toolbar) {
-                Toggle("Show Network Speed in Menu Bar", isOn: $showMenuBar)
+                Toggle("Show Pulse in Menu Bar", isOn: $showMenuBar)
             }
         }
 
@@ -57,12 +68,21 @@ struct PulseApp: App {
             MenuBarPanel()
                 .environmentObject(monitor)
         } label: {
-            let n = monitor.snapshot.network
-            Image(nsImage: MenuBarSpeedImage.make(down: n.downBps, up: n.upBps, bits: useBits))
+            Image(nsImage: MenuBarReadoutImage.make(
+                snapshot: monitor.snapshot,
+                readout: MenuBarReadout(rawValue: menuBarReadout) ?? .network,
+                bits: useBits
+            ))
         }
         .menuBarExtraStyle(.window)
 
         Settings { SettingsView() }
+
+        Window("About Pulse", id: "about") {
+            AboutView()
+        }
+        .windowResizability(.contentSize)
+        .defaultSize(width: 380, height: 420)
     }
 }
 
@@ -70,23 +90,51 @@ struct SettingsView: View {
     @AppStorage("showMenuBar") private var showMenuBar = true
     @AppStorage("useBits") private var useBits = false
     @AppStorage("groupHelpers") private var groupHelpers = true
+    @AppStorage("menuBarReadout") private var menuBarReadout = MenuBarReadout.network.rawValue
+    @StateObject private var launchAtLogin = Local(LoginItem.isEnabled)
+    @StateObject private var loginError = Local("")
 
     var body: some View {
         Form {
-            Toggle("Show network speed in the menu bar", isOn: $showMenuBar)
+            Toggle("Launch Pulse at login", isOn: Binding(
+                get: { launchAtLogin.value },
+                set: { on in
+                    do {
+                        try LoginItem.setEnabled(on)
+                        launchAtLogin.value = LoginItem.isEnabled
+                        loginError.value = LoginItem.needsApproval
+                            ? "macOS needs you to allow Pulse in System Settings → General → Login Items."
+                            : ""
+                    } catch {
+                        launchAtLogin.value = LoginItem.isEnabled
+                        loginError.value = error.localizedDescription
+                    }
+                }
+            ))
+            if !loginError.value.isEmpty {
+                Text(loginError.value).font(.caption).foregroundStyle(.secondary)
+            }
+            Toggle("Show Pulse in the menu bar", isOn: $showMenuBar)
+            Picker("Menu bar shows", selection: $menuBarReadout) {
+                ForEach(MenuBarReadout.allCases) { Text($0.rawValue).tag($0.rawValue) }
+            }
+            .disabled(!showMenuBar)
             Toggle("Show speeds in megabits per second (Mbps)", isOn: $useBits)
             Toggle("Combine helper processes with their app", isOn: $groupHelpers)
-            Text("Pulse only reads system statistics. It never quits, changes or controls any process.")
+            Text("Pulse only reads system statistics. It never quits, changes or controls any process, and it makes no network requests.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
-        .frame(width: 440, height: 240)
+        .frame(width: 460, height: 360)
+        .onAppear { launchAtLogin.value = LoginItem.isEnabled }
     }
 }
 
 struct ContentView: View {
     @EnvironmentObject var monitor: SystemMonitor
+    @AppStorage("seenWelcome") private var seenWelcome = false
     @StateObject private var selectionBox = Local(AppSection.overview)
+    @StateObject private var showWelcome = Local(false)
     private var selection: AppSection { selectionBox.value }
 
     var body: some View {
@@ -114,6 +162,13 @@ struct ContentView: View {
             case .network: NetworkView()
             case .disk: DiskView()
             case .processes: ProcessesView()
+            }
+        }
+        .onAppear { if !seenWelcome { showWelcome.value = true } }
+        .sheet(isPresented: $showWelcome.value) {
+            WelcomeView {
+                seenWelcome = true
+                showWelcome.value = false
             }
         }
     }
@@ -179,22 +234,41 @@ struct MenuBarPanel: View {
     }
 }
 
-/// Menu bar items only take one line of text, so draw download over upload into a template image.
+/// Menu bar items only take one line of text, so draw the readout into a template image.
 @MainActor
-enum MenuBarSpeedImage {
-    static func make(down: Double, up: Double, bits: Bool) -> NSImage {
-        let view = VStack(alignment: .trailing, spacing: 0) {
-            Text("↓ \(Fmt.speed(down, bits: bits))")
-            Text("↑ \(Fmt.speed(up, bits: bits))")
+enum MenuBarReadoutImage {
+    static func make(snapshot: SystemSnapshot, readout: MenuBarReadout, bits: Bool) -> NSImage {
+        let width: CGFloat
+        let view: AnyView
+        switch readout {
+        case .network:
+            width = 66
+            view = AnyView(
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text("↓ \(Fmt.speed(snapshot.network.downBps, bits: bits))")
+                    Text("↑ \(Fmt.speed(snapshot.network.upBps, bits: bits))")
+                }
+            )
+        case .cpu:
+            width = 58
+            view = AnyView(Text("CPU \(Fmt.percent(snapshot.cpu.busy))"))
+        case .memory:
+            width = 62
+            view = AnyView(Text("RAM \(Fmt.percent(snapshot.memory.usedFraction * 100))"))
+        case .cpuMemory:
+            width = 108
+            view = AnyView(Text("CPU \(Fmt.percent(snapshot.cpu.busy))  RAM \(Fmt.percent(snapshot.memory.usedFraction * 100))"))
         }
-        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-        .monospacedDigit()
-        .foregroundStyle(.black)
-        .frame(width: 66, height: 22, alignment: .trailing)
 
-        let renderer = ImageRenderer(content: view)
+        let label = view
+            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(.black)
+            .frame(width: width, height: 22, alignment: .trailing)
+
+        let renderer = ImageRenderer(content: label)
         renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
-        let image = renderer.nsImage ?? NSImage(size: NSSize(width: 66, height: 22))
+        let image = renderer.nsImage ?? NSImage(size: NSSize(width: width, height: 22))
         image.isTemplate = true     // adapts to light/dark menu bars
         return image
     }

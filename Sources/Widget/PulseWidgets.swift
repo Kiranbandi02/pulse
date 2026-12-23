@@ -170,7 +170,7 @@ struct PulseWidget: Widget {
         StaticConfiguration(kind: "PulseSystemStats", provider: StatsProvider()) { entry in
             PulseWidgetView(entry: entry)
         }
-        .configurationDisplayName("System Pulse")
+        .configurationDisplayName("Pulse")
         .description("Processor, memory, disk and live network speed at a glance.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
