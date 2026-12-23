@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 — unreleased
+## 1.1.0 — 2026-12-23
 
 - Rewrite the README as a product page: who Pulse is for, features, install, privacy and FAQ.
 - Show a short welcome on first launch, and an About window with version and links.

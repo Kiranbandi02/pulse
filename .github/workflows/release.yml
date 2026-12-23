@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Pulse.zip
+        run: ./build.sh package
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          notes="build/release-notes.md"
+          {
+            echo "Pulse ${version}"
+            echo
+            awk -v ver="$version" '
+              $0 ~ "^## " ver { found=1; next }
+              found && /^## / { exit }
+              found { print }
+            ' CHANGELOG.md
+            echo
+            echo "SHA-256: $(shasum -a 256 build/Pulse.zip | awk '{print $1}')"
+          } > "$notes"
+          gh release create "$GITHUB_REF_NAME" build/Pulse.zip \
+            --title "Pulse ${version}" \
+            --notes-file "$notes"
